@@ -12,7 +12,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 import torch
 
 from core.attack.base import BaseAttacker
-from core.types import ClientContext, ClientUpdate, split_model_state
+from core.types import ClientContext, ClientUpdate, load_model_state, split_model_state
 from core.utils.registry import ATTACK_REGISTRY
 from core.utils.trainer import train_model
 from data.loader import derive_stable_seed
@@ -213,7 +213,7 @@ def align_selected_layers(
 
 @ATTACK_REGISTRY.register("batman")
 class BatmanAttack(BaseAttacker):
-    """Sequential clean-then-poison local training followed by SVD null-space alignment."""
+    """Decoupled clean and poison local training followed by SVD null-space alignment."""
 
     def __init__(
         self,
@@ -276,11 +276,13 @@ class BatmanAttack(BaseAttacker):
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     def step(self, ctx: ClientContext) -> ClientUpdate:
-        # 1. Clean trajectory: Wg -> Wc
+        # 1. Clean trajectory from global model: Wg -> Wc
         train_model(ctx.model, ctx.loader(seed=self.seed), ctx.train_cfg)
         clean_params, _ = split_model_state(ctx.model)
 
-        # 2. Continued poison trajectory on same model: Wc -> Wp
+        # 2. Reset back to global model and run decoupled poison trajectory: Wg -> Wp
+        load_model_state(ctx.model, ctx.initial_params, ctx.initial_buffers)
+        ctx.model.zero_grad(set_to_none=True)
         stats = train_model(
             ctx.model,
             ctx.loader(poisoner=self.poisoner, seed=self.seed),

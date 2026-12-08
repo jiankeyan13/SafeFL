@@ -66,7 +66,7 @@ Worker: DataHub.from_spec(spec, device) ────────┘
 | `enable_proxy` / `proxy_per_class` | `False` / `10` | 是否从训练集预先抽取每类 `K` 条样本作为服务端 Proxy 集 |
 | `use_augmentation` | `False` | 客户端训练视图是否默认启用数据集的 `default_augment` |
 | `preload_gpu` | `False` | Worker 重建时是否将训练集原始 `uint8` 张量预加载到 CUDA 显存 |
-| `partitioner` | `q_non_iid` | 划分器配置 `{name, params}` |
+| `partitioner` | `balanced_dirichlet` | 划分器配置 `{name, params}` |
 
 ## 扩展指南
 

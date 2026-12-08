@@ -35,7 +35,7 @@ def parse_train_config(raw: Optional[Dict[str, Any]]) -> TrainConfig:
     return TrainConfig(
         epochs=int(raw.get("epochs", 2)),
         batch_size=int(raw.get("batch_size", 64)),
-        lr=float(raw.get("lr", 0.03)),
+        lr=float(raw.get("lr", 0.05)),
         optimizer=str(raw.get("optimizer") or raw.get("optimizer_name") or "SGD"),
         momentum=float(raw.get("momentum", 0.9)),
         weight_decay=float(raw.get("weight_decay", 5e-4)),
@@ -90,6 +90,13 @@ class LRScheduleConfig:
         )
 
 
+def _parse_optional_str(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    s = str(value).strip()
+    return s if s else None
+
+
 @dataclass
 class TrainingConfig:
     """Global federated training loop parameters."""
@@ -98,11 +105,23 @@ class TrainingConfig:
     rounds: int = 100
     clients_fraction: float = 0.1
     eval_interval: int = 1
+    init_checkpoint: Optional[str] = None
+    save_final_model: bool = False
+    final_model_path: Optional[str] = None
+    checkpoint_interval: int = 0
+    checkpoint_dir: str = "./checkpoints"
+    checkpoint_name_template: str = "{round}_{dataset}.pt"
     lr_schedule: LRScheduleConfig = field(default_factory=LRScheduleConfig)
 
     def __post_init__(self) -> None:
         if self.eval_interval <= 0:
             raise ValueError(f"training.eval_interval must be >= 1, got {self.eval_interval}")
+        if self.checkpoint_interval < 0:
+            raise ValueError(
+                f"training.checkpoint_interval must be >= 0, got {self.checkpoint_interval}"
+            )
+        self.init_checkpoint = _parse_optional_str(self.init_checkpoint)
+        self.final_model_path = _parse_optional_str(self.final_model_path)
 
     @classmethod
     def from_dict(cls, raw: Optional[Dict[str, Any]]) -> "TrainingConfig":
@@ -113,6 +132,14 @@ class TrainingConfig:
             rounds=int(raw.get("rounds", 100)),
             clients_fraction=float(raw.get("clients_fraction", 0.1)),
             eval_interval=int(raw.get("eval_interval", 1)),
+            init_checkpoint=_parse_optional_str(raw.get("init_checkpoint")),
+            save_final_model=bool(raw.get("save_final_model", False)),
+            final_model_path=_parse_optional_str(raw.get("final_model_path")),
+            checkpoint_interval=int(raw.get("checkpoint_interval", 0)),
+            checkpoint_dir=str(raw.get("checkpoint_dir", "./checkpoints")),
+            checkpoint_name_template=str(
+                raw.get("checkpoint_name_template", "{round}_{dataset}.pt")
+            ),
             lr_schedule=LRScheduleConfig.from_dict(raw.get("lr_schedule")),
         )
 
@@ -128,7 +155,7 @@ class DataConfig:
     use_augmentation: bool = False
     preload_gpu: bool = False
     partitioner: PartitionerConfig = field(
-        default_factory=lambda: ComponentConfig(name="q_non_iid")
+        default_factory=lambda: ComponentConfig(name="balanced_dirichlet")
     )
 
     @classmethod
@@ -142,7 +169,7 @@ class DataConfig:
             proxy_per_class=int(raw.get("proxy_per_class", 10)),
             use_augmentation=bool(raw.get("use_augmentation", False)),
             preload_gpu=bool(raw.get("preload_gpu", False)),
-            partitioner=ComponentConfig.from_dict(raw.get("partitioner"), "q_non_iid"),
+            partitioner=ComponentConfig.from_dict(raw.get("partitioner"), "balanced_dirichlet"),
         )
 
 
@@ -179,6 +206,7 @@ class AttackConfig:
     end_round: Optional[int] = None
     attack_interval: int = 1
     malicious_epochs: Optional[int] = None
+    malicious_lr: Optional[float] = 0.03
     strategies: List[AttackStrategyConfig] = field(
         default_factory=lambda: [AttackStrategyConfig()]
     )
@@ -208,6 +236,11 @@ class AttackConfig:
         ] or [AttackStrategyConfig()]
 
         mal_ep = raw.get("malicious_epochs")
+        if "malicious_lr" in raw:
+            mal_lr = raw["malicious_lr"]
+            parsed_mal_lr = None if mal_lr is None else float(mal_lr)
+        else:
+            parsed_mal_lr = cls.malicious_lr
         end_rd = raw.get("end_round")
         return cls(
             enabled=bool(raw.get("enabled", False)),
@@ -218,6 +251,7 @@ class AttackConfig:
             end_round=None if end_rd is None else int(end_rd),
             attack_interval=int(raw.get("attack_interval", 1)),
             malicious_epochs=None if mal_ep is None else int(mal_ep),
+            malicious_lr=parsed_mal_lr,
             strategies=strategies,
         )
 

@@ -1,9 +1,15 @@
 # @package _global_
 training:
   num_clients: 100
-  rounds: 150
+  rounds: 100
   clients_fraction: 0.1
   eval_interval: 1
+  init_checkpoint: ./checkpoints/50_cifar10.pt
+  save_final_model: false
+  final_model_path: null
+  checkpoint_interval: 0
+  checkpoint_dir: ./checkpoints
+  checkpoint_name_template: "{round}_{dataset}.pt"
   lr_schedule:
     enabled: false
     name: warmup_cosine
@@ -12,10 +18,13 @@ training:
     warmup_start_lr: 0.0
 
 client:
-  lr: 0.03
+  lr: 0.05
   momentum: 0.9
   weight_decay: 0.0001
   optimizer_name: SGD
   criterion_name: CrossEntropyLoss
   epochs: 3
   batch_size: 64
+
+attack:
+  malicious_lr: 0.03

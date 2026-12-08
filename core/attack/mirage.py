@@ -22,7 +22,7 @@ class MiragePoisoner(BasePoisoner):
     def __init__(
         self,
         target_label: int = 5,
-        poison_ratio: float = 0.5,
+        poison_ratio: float = 0.3125,
         blend_alpha: float = 0.3,
         seed: Optional[int] = 42,
         exclude_target_class: bool = False,

@@ -145,10 +145,9 @@ class AttackCoordinator:
             cid = int(raw_cid)
             if self.is_client_active_attacker(round_idx, cid):
                 strategy = self.client_strategy_map[cid]
-                t_cfg = (
-                    base_train_cfg.with_overrides(epochs=self.cfg.malicious_epochs)
-                    if self.cfg.malicious_epochs is not None
-                    else base_train_cfg
+                t_cfg = base_train_cfg.with_overrides(
+                    epochs=self.cfg.malicious_epochs,
+                    lr=self.cfg.malicious_lr,
                 )
                 saved_state = self._attacker_states.get(cid)
                 tasks.append(

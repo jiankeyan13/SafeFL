@@ -72,6 +72,7 @@ class Runner:
 
         # 3. Server
         global_model = build_model(self.config.model, self.hub.spec)
+        self._load_init_checkpoint(global_model)
         self.server = Server(
             model=global_model,
             device=self.device,
@@ -122,6 +123,9 @@ class Runner:
         total_rounds = int(self.config.training.rounds)
         num_select = max(1, int(self.hub.num_clients * self.config.training.clients_fraction))
         self.logger.info(f">>> Start Training ({total_rounds} rounds)")
+
+        last_round_idx = -1
+        last_eval_results: Optional[Dict[str, float]] = None
 
         try:
             for round_idx in range(total_rounds):
@@ -191,6 +195,7 @@ class Runner:
                 round_metrics.update(detection_metrics)
                 self.logger.log_metrics(round_metrics, step=round_idx)
 
+                eval_results: Optional[Dict[str, float]] = None
                 eval_every = self.config.training.eval_interval
                 if (
                     eval_every <= 1
@@ -198,13 +203,113 @@ class Runner:
                     or (round_idx + 1) % eval_every == 0
                     or round_idx == total_rounds - 1
                 ):
-                    self._run_global_eval(round_idx)
+                    eval_results = self._run_global_eval(round_idx)
+
+                ckpt_every = self.config.training.checkpoint_interval
+                if ckpt_every > 0 and (round_idx + 1) % ckpt_every == 0:
+                    self._save_checkpoint(round_idx, eval_results)
+
+                last_round_idx = round_idx
+                if eval_results is not None:
+                    last_eval_results = eval_results
+
+            if self.config.training.save_final_model:
+                self._save_final_model(last_round_idx, last_eval_results)
 
             self.logger.info("Training Finished.")
         finally:
             self.executor.shutdown()
             self.hub.evict_device()
             self.logger.close()
+
+    def _load_init_checkpoint(self, model: torch.nn.Module) -> None:
+        ckpt_cfg = self.config.training.init_checkpoint
+        if not ckpt_cfg:
+            return
+        ckpt_path = os.path.abspath(ckpt_cfg)
+        if not os.path.isfile(ckpt_path):
+            raise FileNotFoundError(f"Initial checkpoint not found: {ckpt_path}")
+
+        obj = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+        if isinstance(obj, dict) and "model_state_dict" in obj:
+            state_dict = obj["model_state_dict"]
+            ckpt_round = obj.get("round")
+            ckpt_metrics = obj.get("metrics") or {}
+        elif isinstance(obj, dict) and "state_dict" in obj:
+            state_dict = obj["state_dict"]
+            ckpt_round = obj.get("round")
+            ckpt_metrics = obj.get("metrics") or {}
+        elif isinstance(obj, dict):
+            state_dict = obj
+            ckpt_round = None
+            ckpt_metrics = {}
+        else:
+            raise ValueError(
+                f"Unsupported checkpoint format at {ckpt_path}: expected dict, got {type(obj).__name__}"
+            )
+
+        model.load_state_dict(state_dict, strict=True)
+        meta_parts = []
+        if ckpt_round is not None:
+            meta_parts.append(f"round={ckpt_round}")
+        if "accuracy" in ckpt_metrics:
+            meta_parts.append(f"acc={ckpt_metrics['accuracy']:.4f}")
+        meta_str = f" ({', '.join(meta_parts)})" if meta_parts else ""
+        self.logger.info(f"[Checkpoint] Loaded initial model weights from {ckpt_path}{meta_str}")
+
+    def _build_checkpoint_payload(
+        self,
+        round_idx: int,
+        eval_results: Optional[Dict[str, float]] = None,
+    ) -> Dict[str, Any]:
+        return {
+            "round": round_idx + 1,
+            "round_idx": round_idx,
+            "dataset": self.config.data.dataset,
+            "model": self.config.model.name,
+            "defense": self.config.defense.name,
+            "attack_enabled": self.coordinator.enabled,
+            "init_checkpoint": self.config.training.init_checkpoint,
+            "model_state_dict": {
+                k: v.detach().cpu() for k, v in self.server.global_model.state_dict().items()
+            },
+            "metrics": dict(eval_results) if eval_results is not None else {},
+            "config": self.config.to_dict(),
+        }
+
+    def _save_checkpoint(
+        self,
+        round_idx: int,
+        eval_results: Optional[Dict[str, float]] = None,
+    ) -> str:
+        completed_round = round_idx + 1
+        ckpt_dir = os.path.abspath(self.config.training.checkpoint_dir)
+        os.makedirs(ckpt_dir, exist_ok=True)
+        filename = self.config.training.checkpoint_name_template.format(
+            round=completed_round,
+            round_idx=round_idx,
+            dataset=self.config.data.dataset,
+            defense=self.config.defense.name,
+            model=self.config.model.name,
+        )
+        ckpt_path = os.path.join(ckpt_dir, filename)
+        torch.save(self._build_checkpoint_payload(round_idx, eval_results), ckpt_path)
+        self.logger.info(f"[Checkpoint] Saved round {completed_round} checkpoint to {ckpt_path}")
+        return ckpt_path
+
+    def _save_final_model(
+        self,
+        round_idx: int,
+        eval_results: Optional[Dict[str, float]] = None,
+    ) -> str:
+        if self.config.training.final_model_path:
+            save_path = os.path.abspath(self.config.training.final_model_path)
+        else:
+            save_path = os.path.join(self.logger.run_dir, "final_model.pt")
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        torch.save(self._build_checkpoint_payload(round_idx, eval_results), save_path)
+        self.logger.info(f"[Checkpoint] Saved final model to {save_path}")
+        return save_path
 
     def _run_global_eval(self, round_idx: int) -> Dict[str, float]:
         results = evaluate_clean(

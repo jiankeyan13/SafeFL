@@ -7,7 +7,7 @@ strategies:
     fraction: 1.0
     params:
       target_label: 5
-      poison_ratio: 0.5
+      poison_ratio: 0.3125
       mask_ratio: 0.10
       patch_size: 5
       patch_value: 1.0

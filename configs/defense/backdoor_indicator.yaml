@@ -11,6 +11,9 @@ params:
   detection_threshold: 0.95
   replace_original_bn: true
   norm_clip: false
+  ood_dataset: cifar100
+  ood_split: train
+  ood_root: ./data_source
   ood_samples: 800
   ood_batch_size: 64
   watermark_start_round: 0

@@ -1,5 +1,5 @@
 defaults:
-  - partitioner: q_non_iid
+  - partitioner: balanced_dirichlet
   - model: resnet18
   - dataset: cifar10
   - defense: fedavg
@@ -7,7 +7,6 @@ defaults:
   - training: default
   - logging: wandb
   - _self_
-  - optional experiment: null
 
 experiment_name: ${defense.name}
 device: cuda

@@ -51,7 +51,7 @@ class FCBAPoisoner(BasePoisoner):
     def __init__(
         self,
         target_label: int = 5,
-        poison_ratio: float = 0.5,
+        poison_ratio: float = 0.3125,
         patch_size: int = 5,
         patch_value: PatchValue = 1.0,
         patch_location: str = "bottom_right",
