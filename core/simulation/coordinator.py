@@ -136,10 +136,13 @@ class AttackCoordinator:
         round_idx: int,
         selected_ids: Sequence[int],
         base_train_cfg: TrainConfig,
+        *,
+        malicious_lr_override: Optional[float] = None,
     ) -> List[ParticipantTask]:
         """Build per-participant execution tasks for ``round_idx``."""
         tasks: List[ParticipantTask] = []
         mal_rank = 0
+        eff_mal_lr = self.cfg.malicious_lr if malicious_lr_override is None else float(malicious_lr_override)
 
         for raw_cid in selected_ids:
             cid = int(raw_cid)
@@ -147,7 +150,7 @@ class AttackCoordinator:
                 strategy = self.client_strategy_map[cid]
                 t_cfg = base_train_cfg.with_overrides(
                     epochs=self.cfg.malicious_epochs,
-                    lr=self.cfg.malicious_lr,
+                    lr=eff_mal_lr,
                 )
                 saved_state = self._attacker_states.get(cid)
                 tasks.append(

@@ -72,7 +72,7 @@ class Runner:
 
         # 3. Server
         global_model = build_model(self.config.model, self.hub.spec)
-        self._load_init_checkpoint(global_model)
+        self._init_checkpoint_round: int = self._load_init_checkpoint(global_model)
         self.server = Server(
             model=global_model,
             device=self.device,
@@ -122,6 +122,17 @@ class Runner:
     def run(self) -> None:
         total_rounds = int(self.config.training.rounds)
         num_select = max(1, int(self.hub.num_clients * self.config.training.clients_fraction))
+        lr_round_offset = (
+            self._init_checkpoint_round
+            if self.config.training.lr_schedule.round_offset is None
+            else int(self.config.training.lr_schedule.round_offset)
+        )
+        if self.config.training.lr_schedule.enabled:
+            self.logger.info(
+                f"LR schedule enabled: name={self.config.training.lr_schedule.name} | "
+                f"gamma={self.config.training.lr_schedule.gamma} | "
+                f"round_offset={lr_round_offset}"
+            )
         self.logger.info(f">>> Start Training ({total_rounds} rounds)")
 
         last_round_idx = -1
@@ -132,17 +143,32 @@ class Runner:
                 self.logger.info(f"--- Round {round_idx} / {total_rounds - 1} ---")
 
                 # Step 1: Resolve LR, select participants, and plan tasks
+                sched_round_idx = round_idx + lr_round_offset
+                sched_total_rounds = total_rounds + lr_round_offset
                 round_lr = get_lr_from_schedule(
                     self.config.training.lr_schedule,
                     base_lr=self.config.client.lr,
-                    round_idx=round_idx,
-                    total_rounds=total_rounds,
+                    round_idx=sched_round_idx,
+                    total_rounds=sched_total_rounds,
                 )
+                round_mal_lr: Optional[float] = None
+                if self.config.attack.malicious_lr is not None:
+                    round_mal_lr = get_lr_from_schedule(
+                        self.config.training.lr_schedule,
+                        base_lr=self.config.attack.malicious_lr,
+                        round_idx=sched_round_idx,
+                        total_rounds=sched_total_rounds,
+                    )
                 round_train_cfg = self.config.client.with_overrides(lr=round_lr)
                 selected_ids = self.coordinator.select_clients(
                     round_idx, num_select, self.server.select_clients
                 )
-                tasks = self.coordinator.plan_round(round_idx, selected_ids, round_train_cfg)
+                tasks = self.coordinator.plan_round(
+                    round_idx,
+                    selected_ids,
+                    round_train_cfg,
+                    malicious_lr_override=round_mal_lr,
+                )
 
                 active_mal = [t.client_id for t in tasks if t.is_malicious]
                 if self.coordinator.enabled:
@@ -191,6 +217,8 @@ class Runner:
                 # Step 6: Aggregate round metrics & run global evaluation
                 round_metrics = self._aggregate_client_metrics(updates)
                 round_metrics["train/lr"] = round_lr
+                if round_mal_lr is not None:
+                    round_metrics["train/malicious_lr"] = round_mal_lr
                 round_metrics.update(defense_metrics)
                 round_metrics.update(detection_metrics)
                 self.logger.log_metrics(round_metrics, step=round_idx)
@@ -205,8 +233,12 @@ class Runner:
                 ):
                     eval_results = self._run_global_eval(round_idx)
 
+                completed_round = round_idx + 1
                 ckpt_every = self.config.training.checkpoint_interval
-                if ckpt_every > 0 and (round_idx + 1) % ckpt_every == 0:
+                ckpt_rounds = self.config.training.checkpoint_rounds
+                if (ckpt_every > 0 and completed_round % ckpt_every == 0) or (
+                    completed_round in ckpt_rounds
+                ):
                     self._save_checkpoint(round_idx, eval_results)
 
                 last_round_idx = round_idx
@@ -222,10 +254,10 @@ class Runner:
             self.hub.evict_device()
             self.logger.close()
 
-    def _load_init_checkpoint(self, model: torch.nn.Module) -> None:
+    def _load_init_checkpoint(self, model: torch.nn.Module) -> int:
         ckpt_cfg = self.config.training.init_checkpoint
         if not ckpt_cfg:
-            return
+            return 0
         ckpt_path = os.path.abspath(ckpt_cfg)
         if not os.path.isfile(ckpt_path):
             raise FileNotFoundError(f"Initial checkpoint not found: {ckpt_path}")
@@ -256,6 +288,7 @@ class Runner:
             meta_parts.append(f"acc={ckpt_metrics['accuracy']:.4f}")
         meta_str = f" ({', '.join(meta_parts)})" if meta_parts else ""
         self.logger.info(f"[Checkpoint] Loaded initial model weights from {ckpt_path}{meta_str}")
+        return int(ckpt_round) if ckpt_round is not None else 0
 
     def _build_checkpoint_payload(
         self,

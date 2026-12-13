@@ -1,7 +1,7 @@
 enabled: true
 malicious_fraction: 0.1
 per_round_fraction: 0.1
-malicious_epochs: 3
+malicious_epochs: 5
 strategies:
   - name: a3fl
     fraction: 1.0

@@ -139,7 +139,7 @@ class BasePoisoner(BatchPoisoner, ABC):
     def __init__(
         self,
         target_label: int = 5,
-        poison_ratio: float = 0.3125,
+        poison_ratio: float = 0.5,
         seed: Optional[int] = 42,
         exclude_target_class: bool = False,
         attacker_rank: Optional[int] = None,
@@ -275,7 +275,7 @@ class PatchPoisoner(BasePoisoner):
     def __init__(
         self,
         target_label: int = 5,
-        poison_ratio: float = 0.3125,
+        poison_ratio: float = 0.5,
         patch_size: int = 5,
         patch_value: PatchValue = 1.0,
         patch_location: str = "bottom_right",
@@ -334,7 +334,7 @@ class DBAPoisoner(BasePoisoner):
     def __init__(
         self,
         target_label: int = 5,
-        poison_ratio: float = 0.3125,
+        poison_ratio: float = 0.5,
         patch_size: int = 5,
         patch_value: PatchValue = 1.0,
         patch_location: str = "bottom_right",
@@ -405,7 +405,7 @@ class BlendPoisoner(BasePoisoner):
     def __init__(
         self,
         target_label: int = 5,
-        poison_ratio: float = 0.3125,
+        poison_ratio: float = 0.5,
         alpha: float = 0.2,
         pattern_seed: int = 2024,
         seed: Optional[int] = 42,
@@ -494,7 +494,7 @@ class LearnablePatchPoisoner(BasePoisoner):
     def __init__(
         self,
         target_label: int = 5,
-        poison_ratio: float = 0.3125,
+        poison_ratio: float = 0.5,
         patch_size: int = 5,
         patch_location: str = "bottom_right",
         init_value: float = 0.5,

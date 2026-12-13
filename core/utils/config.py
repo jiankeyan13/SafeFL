@@ -33,9 +33,9 @@ def parse_train_config(raw: Optional[Dict[str, Any]]) -> TrainConfig:
             extra[k] = v
 
     return TrainConfig(
-        epochs=int(raw.get("epochs", 2)),
-        batch_size=int(raw.get("batch_size", 64)),
-        lr=float(raw.get("lr", 0.05)),
+        epochs=int(raw.get("epochs", 5)),
+        batch_size=int(raw.get("batch_size", 32)),
+        lr=float(raw.get("lr", 0.15)),
         optimizer=str(raw.get("optimizer") or raw.get("optimizer_name") or "SGD"),
         momentum=float(raw.get("momentum", 0.9)),
         weight_decay=float(raw.get("weight_decay", 5e-4)),
@@ -71,22 +71,27 @@ PartitionerConfig = ComponentConfig
 class LRScheduleConfig:
     """Round-level learning-rate schedule configuration."""
 
-    enabled: bool = False
-    name: str = "warmup_cosine"
+    enabled: bool = True
+    name: str = "exponential"
     warmup_ratio: float = 0.1
     min_lr: float = 0.0
     warmup_start_lr: float = 0.0
+    gamma: float = 0.995
+    round_offset: Optional[int] = None
 
     @classmethod
     def from_dict(cls, raw: Optional[Dict[str, Any]]) -> "LRScheduleConfig":
         if not raw:
             return cls()
+        ro = raw.get("round_offset")
         return cls(
-            enabled=bool(raw.get("enabled", False)),
-            name=str(raw.get("name", "warmup_cosine")),
+            enabled=bool(raw.get("enabled", True)),
+            name=str(raw.get("name", "exponential")),
             warmup_ratio=float(raw.get("warmup_ratio", 0.1)),
             min_lr=float(raw.get("min_lr", 0.0)),
             warmup_start_lr=float(raw.get("warmup_start_lr", 0.0)),
+            gamma=float(raw.get("gamma", 0.995)),
+            round_offset=None if ro is None else int(ro),
         )
 
 
@@ -109,6 +114,7 @@ class TrainingConfig:
     save_final_model: bool = False
     final_model_path: Optional[str] = None
     checkpoint_interval: int = 0
+    checkpoint_rounds: List[int] = field(default_factory=list)
     checkpoint_dir: str = "./checkpoints"
     checkpoint_name_template: str = "{round}_{dataset}.pt"
     lr_schedule: LRScheduleConfig = field(default_factory=LRScheduleConfig)
@@ -119,6 +125,11 @@ class TrainingConfig:
         if self.checkpoint_interval < 0:
             raise ValueError(
                 f"training.checkpoint_interval must be >= 0, got {self.checkpoint_interval}"
+            )
+        self.checkpoint_rounds = [int(r) for r in self.checkpoint_rounds]
+        if any(r <= 0 for r in self.checkpoint_rounds):
+            raise ValueError(
+                f"training.checkpoint_rounds entries must be >= 1, got {self.checkpoint_rounds}"
             )
         self.init_checkpoint = _parse_optional_str(self.init_checkpoint)
         self.final_model_path = _parse_optional_str(self.final_model_path)
@@ -136,6 +147,7 @@ class TrainingConfig:
             save_final_model=bool(raw.get("save_final_model", False)),
             final_model_path=_parse_optional_str(raw.get("final_model_path")),
             checkpoint_interval=int(raw.get("checkpoint_interval", 0)),
+            checkpoint_rounds=[int(r) for r in (raw.get("checkpoint_rounds") or [])],
             checkpoint_dir=str(raw.get("checkpoint_dir", "./checkpoints")),
             checkpoint_name_template=str(
                 raw.get("checkpoint_name_template", "{round}_{dataset}.pt")
@@ -206,7 +218,7 @@ class AttackConfig:
     end_round: Optional[int] = None
     attack_interval: int = 1
     malicious_epochs: Optional[int] = None
-    malicious_lr: Optional[float] = 0.03
+    malicious_lr: Optional[float] = 0.15
     strategies: List[AttackStrategyConfig] = field(
         default_factory=lambda: [AttackStrategyConfig()]
     )

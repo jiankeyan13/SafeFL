@@ -4,27 +4,30 @@ training:
   rounds: 100
   clients_fraction: 0.1
   eval_interval: 1
-  init_checkpoint: ./checkpoints/50_cifar10.pt
+  init_checkpoint: ./checkpoints/fedavg_remix_cifar10.pt
   save_final_model: false
   final_model_path: null
   checkpoint_interval: 0
+  checkpoint_rounds: []
   checkpoint_dir: ./checkpoints
   checkpoint_name_template: "{round}_{dataset}.pt"
   lr_schedule:
-    enabled: false
-    name: warmup_cosine
+    enabled: true
+    name: exponential
     warmup_ratio: 0.1
-    min_lr: 1.0e-3
+    min_lr: 0.0
     warmup_start_lr: 0.0
+    gamma: 0.995
+    round_offset: null
 
 client:
-  lr: 0.05
+  lr: 0.15
   momentum: 0.9
-  weight_decay: 0.0001
+  weight_decay: 0.0005
   optimizer_name: SGD
   criterion_name: CrossEntropyLoss
-  epochs: 3
-  batch_size: 64
+  epochs: 5
+  batch_size: 32
 
 attack:
-  malicious_lr: 0.03
+  malicious_lr: 0.15

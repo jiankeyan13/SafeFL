@@ -52,7 +52,7 @@ class BaseAttacker:
         *,
         poisoner: Optional[Union[BasePoisoner, Mapping[str, Any], str]] = None,
         target_label: int = 5,
-        poison_ratio: float = 0.3125,
+        poison_ratio: float = 0.5,
         patch_size: int = 5,
         patch_value: PatchValue = 1.0,
         patch_location: str = "bottom_right",
